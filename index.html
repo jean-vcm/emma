@@ -247,7 +247,7 @@ function speakOne(text, lang){
     u.lang = lang==='fr' ? 'fr-FR' : 'en-US';
     const v = pickVoice(lang); if (v) u.voice = v;
     u.rate = Number(S.cfg.speed) || 0.9;
-    u.onend = u.onerror = () => res();
+    const tm = setTimeout(res, 2500 + text.length*110/(u.rate||1)); window.__utt = (window.__utt||[]).slice(-5).concat(u); u.onend = u.onerror = () => { clearTimeout(tm); res(); };
     speechSynthesis.speak(u);
   });
 }
@@ -482,7 +482,7 @@ function stop(){
   try{ rec && rec.abort(); }catch(e){}
   speechSynthesis.cancel();
   try{ wakeLock && wakeLock.release(); }catch(e){}
-  if ((S.tss||0) >= 3) summarize();
+  setStatus('Appuie pour parler avec Emma'); if ((S.tss||0) >= 3) summarize();
 }
 call.addEventListener('click', () => active ? stop() : start());
 $('frBtn').addEventListener('click', () => { nextFr = !nextFr; $('frBtn').classList.toggle('sel', nextFr); if (rec && active && !busy){ try{ rec.abort(); }catch(e){} } });
