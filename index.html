@@ -269,7 +269,7 @@ function listen(){
   rec = new SR(); rec.lang = nextFr ? 'fr-FR' : 'en-US'; rec.interimResults = true; rec.continuous = false;
   let finalText = '';
   rec.onresult = e => { let t=''; for (const r of e.results){ t += r[0].transcript; if (r.isFinal) finalText = t; } interim.textContent = t; };
-  rec.onerror = e => { if (e.error==='not-allowed'||e.error==='service-not-allowed'){ setStatus('Autorise le micro pour cette page, puis réessaie.'); stop(); } };
+  rec.onerror = e => { if (e.error==='not-allowed'||e.error==='service-not-allowed'){ stop('Autorise le micro pour cette page, puis réessaie.'); } };
   rec.onend = () => {
     call.classList.remove('listen');
     const t = (finalText || interim.textContent).trim(); interim.textContent = '';
@@ -419,8 +419,8 @@ async function gemini(contents, sys, json=true){
           generationConfig: json ? {responseMimeType:'application/json',temperature:0.9} : {temperature:0.3}})
       });
       if (r.status===429){ setStatus('Petite pause (limite gratuite), je reprends…'); await new Promise(z=>setTimeout(z, 8000*(attempt+1))); continue; }
-      if (r.status===404){ lastErr = new Error('model'); break; }
-      if (!r.ok){ throw new Error(r.status===400||r.status===403 ? 'key' : 'http'); }
+      if (r.status===404){ lastErr = new Error('model'); lastErr.code = 404; break; }
+      if (!r.ok){ const er = new Error(r.status===400||r.status===403 ? 'key' : 'http'); er.code = r.status; throw er; }
       const d = await r.json();
       return d?.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('') || '';
     }
@@ -507,9 +507,15 @@ async function respond(userEntry, meEl){
 }
 function fail(e){
   busy = false;
-  if (e.message==='key'){ setStatus('Clé Gemini refusée : vérifie-la dans Réglages.'); stop(); return false; }
-  if (e.message==='offline'){ setStatus('Pas de connexion. Emma reparle dès que le réseau revient.'); stop(); return false; }
-  setStatus('Connexion difficile, je réessaie…'); return true;
+  const c = e && e.code ? ` (code ${e.code})` : '';
+  const M = {
+    key: 'Clé Gemini refusée : vérifie-la dans Réglages.',
+    offline: 'Pas de connexion. Emma reparle dès que le réseau revient.',
+    limit: 'Limite gratuite de Google atteinte. Réessaie dans un moment ou demain.',
+    model: 'Modèle Gemini introuvable chez Google.'
+  };
+  if (M[e && e.message]){ stop(M[e.message] + c); return false; }
+  setStatus('Connexion difficile, je réessaie…' + c); return true;
 }
 async function handleUser(text, wav){
   if (wav) return handleAudio(wav);
@@ -551,15 +557,15 @@ async function start(){
   try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){}
   speechSynthesis.cancel(); busy = true;
   try{ await respond({role:'user', text:`[${S.cfg.name||'Jean'} just called you. Greet him like a friend, reference something you remember or something in his agenda today if any, and ask one easy question.]`}, null); listen(); }
-  catch(e){ S.history.pop(); fail(e); stop(); }
+  catch(e){ S.history.pop(); if (fail(e)) stop('Emma ne répond pas' + (e && e.code ? ` (code ${e.code})` : (e && e.message ? ` (${e.message})` : '')) + '. Réessaie dans un moment.'); }
 }
-function stop(){
+function stop(msg){
   active = false; busy = false;
   call.classList.remove('on','listen'); call.innerHTML = 'Appeler<br>Emma';
   try{ rec && rec.abort(); }catch(e){}
   speechSynthesis.cancel();
   try{ wakeLock && wakeLock.release(); }catch(e){}
-  setStatus('Appuie pour parler avec Emma'); if ((S.tss||0) >= 3) summarize();
+  setStatus(typeof msg === 'string' && msg ? msg : 'Appuie pour parler avec Emma'); if ((S.tss||0) >= 3) summarize();
 }
 call.addEventListener('click', () => active ? stop() : start());
 $('frBtn').addEventListener('click', () => { nextFr = !nextFr; $('frBtn').classList.toggle('sel', nextFr); if (rec && active && !busy){ try{ rec.abort(); }catch(e){} } });
