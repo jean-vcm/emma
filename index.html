@@ -54,8 +54,8 @@ section.sel{display:flex}
 #target .tfr{display:block;font-size:14px;font-style:italic;opacity:.85;margin-top:2px}
 #log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:10px 0;max-height:60vh}
 .msg{padding:10px 14px;border-radius:16px;max-width:88%;white-space:pre-wrap}
-.me{align-self:flex-end;background:#7a2e3b}
-.her{align-self:flex-start;background:#1f7a52}
+.me{align-self:flex-end;background:var(--me,#7a2e3b)}
+.her{align-self:flex-start;background:var(--her,#1f7a52)}
 .fr{display:block;color:var(--warn);font-size:14px;margin-top:4px;font-style:italic}
 .me .fr{color:#ffe7a3}
 .score,.sys{align-self:center;font-weight:800;font-size:15px;text-align:center}
@@ -105,6 +105,9 @@ dialog .act button{font:700 16px Nunito,sans-serif;border:0;border-radius:10px;p
 dialog .act button.sec{background:#dde5ee;color:#122}
 dialog a{color:#0b5cad}
 .help{font-size:14px;color:#456}
+.sw{display:flex;gap:8px;flex-wrap:wrap}
+.sw button{width:40px;height:40px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #9ab;cursor:pointer}
+.sw button.on{box-shadow:0 0 0 3px #0f2a4a}
 </style>
 <dialog id="setup">
   <h2>Réglages</h2>
@@ -118,6 +121,10 @@ dialog a{color:#0b5cad}
   <input id="name" value="Jean">
   <label for="speed">Vitesse de la voix</label>
   <select id="speed"><option value="0.75">Lente</option><option value="0.9" selected>Normale (débutant)</option><option value="1">Rapide</option></select>
+  <label>Couleur des messages d'Emma</label>
+  <div class="sw" id="swHer"></div>
+  <label>Couleur de tes messages</label>
+  <div class="sw" id="swMe"></div>
   <label for="model">Modèle (ne pas toucher)</label>
   <input id="model" value="gemini-flash-latest">
   <div class="act">
@@ -177,7 +184,7 @@ if (fbReady()){
         S = Object.assign(blank(), r);
         if (!S.cfg.key && keep) S.cfg.key = keep;
         try{ localStorage.setItem(LS, JSON.stringify(S)); }catch(e){}
-        renderLog(); renderAgenda();
+        renderLog(); renderAgenda(); applyColors();
       } else if ((r.updated||0) < (S.updated||0)) push();
     }, ()=>{});
   });
@@ -495,11 +502,14 @@ document.addEventListener('visibilitychange', async () => { if (document.visibil
 function openSetup(){ $('key').value=S.cfg.key; $('name').value=S.cfg.name; $('speed').value=String(S.cfg.speed); $('model').value=S.cfg.model; $('setup').showModal(); }
 $('setBtn').addEventListener('click', openSetup);
 $('save').addEventListener('click', () => {
-  S.cfg = {key:$('key').value.trim(), name:$('name').value.trim()||'Jean', speed:Number($('speed').value), model:$('model').value.trim()||'gemini-flash-latest'};
+  S.cfg = Object.assign(S.cfg, {key:$('key').value.trim(), name:$('name').value.trim()||'Jean', speed:Number($('speed').value), model:$('model').value.trim()||'gemini-flash-latest'});
   save(); $('setup').close(); setStatus('C’est prêt. Appuie pour appeler Emma.');
 });
 $('wipe').addEventListener('click', () => { S.memory=''; S.history=[]; save(); log.textContent=''; setStatus('Mémoire effacée.'); });
 
+const PAL=['#1f7a52','#2b5d93','#7a2e3b','#6b3fa0','#c2571a','#0e7c86','#b8336a','#4a4a4a','#8a6d00','#1d4878'];
+function applyColors(){ const r=document.documentElement.style; r.setProperty('--her', S.cfg.colorHer||'#1f7a52'); r.setProperty('--me', S.cfg.colorMe||'#7a2e3b'); for (const [id,k,d] of [['swHer','colorHer','#1f7a52'],['swMe','colorMe','#7a2e3b']]){ const box=$(id); box.textContent=''; for (const c of PAL){ const b=document.createElement('button'); b.type='button'; b.style.background=c; b.setAttribute('aria-label','Couleur '+c); if((S.cfg[k]||d)===c) b.className='on'; b.addEventListener('click',()=>{ S.cfg[k]=c; save(); applyColors(); }); box.appendChild(b); } } }
+applyColors();
 renderLog(); renderAgenda();
 if (!S.cfg.key) setTimeout(() => { if (!S.cfg.key) openSetup(); }, 1500);
 if (!SR) setStatus('Ouvre cette page dans Google Chrome pour utiliser le micro.');
