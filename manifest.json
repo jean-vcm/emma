@@ -2,13 +2,31 @@
   "name": "Emma – prof d'anglais",
   "short_name": "Emma",
   "description": "Prof d'anglais américaine par la voix et secrétaire, avec sous-titres en français.",
+  "lang": "fr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#0f2a4a",
   "theme_color": "#0f2a4a",
-  "lang": "fr",
   "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "icon.svg",
       "sizes": "any",
