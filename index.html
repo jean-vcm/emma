@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emma – prof d'anglais</title>
+<meta name="description" content="Emma, prof d'anglais américaine par la voix et secrétaire, connectée à Gemini, avec sous-titres en français et synchro entre appareils.">
+<meta name="theme-color" content="#0f2a4a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f2a4a;--card:#163a63;--ink:#f4f7fb;--soft:#a9bdd6;--accent:#ff5a4e;--ok:#3ecf8e;--warn:#ffc845}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Nunito,system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{padding:12px 16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header h1{font-size:21px;margin:0;flex:1}
+header button{background:none;border:1px solid var(--soft);color:var(--ink);border-radius:10px;padding:8px 12px;font:700 14px Nunito,sans-serif;min-height:40px}
+header button.ok{border-color:var(--ok);color:var(--ok)}
+#net{width:100%;font-size:14px;color:var(--warn);display:none}
+nav{display:flex;max-width:640px;width:100%;margin:0 auto;padding:0 16px;gap:8px}
+nav button{flex:1;background:var(--card);color:var(--soft);border:0;border-radius:12px 12px 0 0;padding:10px;font:800 16px Nunito,sans-serif;min-height:44px}
+nav button.sel{background:#1d4878;color:var(--ink)}
+main{flex:1;display:flex;flex-direction:column;max-width:640px;width:100%;margin:0 auto;padding:0 16px 16px;background:#1d4878;border-radius:0 0 14px 14px}
+section{display:none;flex-direction:column;flex:1}
+section.sel{display:flex}
+</style>
+</head>
+<body>
+<header>
+  <h1>🇺🇸 Emma</h1>
+  <button id="syncBtn">Synchroniser</button>
+  <button id="setBtn">Réglages</button>
+  <div id="net">Pas de connexion : tu peux relire, Emma reparle dès que le réseau revient.</div>
+</header>
+<nav><button id="tabTalk" class="sel">Conversation</button><button id="tabAgenda">Agenda</button></nav>
+<main>
+
+<style>
+.hero{display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 0 8px}
+#call{width:160px;height:160px;border-radius:50%;border:0;background:var(--ok);color:#06231a;font:800 21px Nunito,sans-serif;box-shadow:0 10px 40px #0006;cursor:pointer}
+#call.on{background:var(--accent);color:#fff}
+#call.listen{animation:pulse 1.4s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 18px #ff5a4e33}}
+#status{font-weight:700;color:var(--soft);text-align:center;min-height:26px}
+#interim{color:var(--warn);text-align:center;min-height:24px;font-style:italic}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.row button{background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:10px 12px;font:700 15px Nunito,sans-serif;min-height:44px}
+.row button.sel{outline:2px solid var(--warn)}
+#target{display:none;background:var(--warn);color:#2a1d00;border-radius:14px;padding:12px 14px;text-align:center;font-weight:800;margin:8px 0}
+#target small{display:block;font-weight:700;opacity:.8}
+#target .tfr{display:block;font-size:14px;font-style:italic;opacity:.85;margin-top:2px}
+#log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:10px 0;max-height:60vh}
+.msg{padding:10px 14px;border-radius:16px;max-width:88%;white-space:pre-wrap}
+.me{align-self:flex-end;background:#2b5d93}
+.her{align-self:flex-start;background:var(--card)}
+.fr{display:block;color:var(--warn);font-size:14px;margin-top:4px;font-style:italic}
+.me .fr{color:#ffe7a3}
+.score,.sys{align-self:center;font-weight:800;font-size:15px;text-align:center}
+.sys a,.sys button{color:var(--ink);background:var(--ok);color:#06231a;border:0;border-radius:10px;padding:8px 12px;font:800 14px Nunito,sans-serif;text-decoration:none;display:inline-block;margin-top:4px}
+</style>
+<section id="talk" class="sel">
+  <div class="hero">
+    <button id="call">Appeler<br>Emma</button>
+    <div id="status">Appuie pour commencer la conversation</div>
+    <div id="interim"></div>
+    <div class="row">
+      <button id="frBtn">Je parle en français</button>
+      <button id="repeatBtn">Répète</button>
+      <button id="slowBtn">Plus lentement</button>
+    </div>
+  </div>
+  <div id="target"></div>
+  <div id="log" aria-live="polite"></div>
+</section>
+
+<style>
+#agenda{padding:14px 0}
+.ag{background:var(--card);border-radius:14px;padding:12px 14px;margin-bottom:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center}
+.ag b{font-size:17px}
+.ag .when{color:var(--warn);font-weight:800;font-size:15px}
+.ag .note{grid-column:1/-1;color:var(--soft);font-size:15px}
+.ag .acts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+.ag .acts a,.ag .acts button{background:#2b5d93;color:var(--ink);border:0;border-radius:10px;padding:8px 12px;font:700 14px Nunito,sans-serif;text-decoration:none;min-height:40px;display:inline-flex;align-items:center}
+.ag .done{color:var(--ok);font-weight:800;font-size:14px}
+.ag.past{opacity:.55}
+#agEmpty{color:var(--soft);text-align:center;padding:30px 10px}
+</style>
+<section id="agendaSec">
+  <div id="agenda"></div>
+  <div id="agEmpty">Rien de prévu. Dans la conversation, dis par exemple :<br><i>« Note dans mon agenda : lundi 9 h, devis chez M. Martin »</i> ou <i>« Rappelle-moi jeudi d'appeler le comptable »</i>.</div>
+</section>
+</main>
+
+<style>
+dialog{border:0;border-radius:18px;background:#fff;color:#122;max-width:520px;width:92%;padding:20px}
+dialog::backdrop{background:#000a}
+dialog h2{margin:0 0 8px}
+dialog label{display:block;font-weight:700;margin:14px 0 4px}
+dialog input,dialog select{width:100%;font:16px Nunito,sans-serif;padding:10px;border:1px solid #9ab;border-radius:10px}
+dialog .act{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+dialog .act button{font:700 16px Nunito,sans-serif;border:0;border-radius:10px;padding:10px 16px;background:#0f2a4a;color:#fff;min-height:44px}
+dialog .act button.sec{background:#dde5ee;color:#122}
+dialog a{color:#0b5cad}
+.help{font-size:14px;color:#456}
+</style>
+<dialog id="setup">
+  <h2>Réglages</h2>
+  <p class="help">Emma fonctionne avec l'IA gratuite de Google (Gemini). Il faut une clé gratuite, une seule fois :<br>
+  1. Ouvre <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">aistudio.google.com/app/apikey</a> avec ton compte Google.<br>
+  2. Appuie sur « Create API key » <i>(Créer une clé API)</i>, puis sur « Copy » <i>(Copier)</i>.<br>
+  3. Colle-la ci-dessous. Si tu es connecté avec « Synchroniser », tes autres appareils la reçoivent tout seuls.</p>
+  <label for="key">Clé Gemini</label>
+  <input id="key" type="password" autocomplete="off" placeholder="AIza...">
+  <label for="name">Ton prénom</label>
+  <input id="name" value="Jean">
+  <label for="speed">Vitesse de la voix</label>
+  <select id="speed"><option value="0.75">Lente</option><option value="0.9" selected>Normale (débutant)</option><option value="1">Rapide</option></select>
+  <label for="model">Modèle (ne pas toucher)</label>
+  <input id="model" value="gemini-flash-latest">
+  <div class="act">
+    <button class="sec" id="wipe">Effacer la mémoire d'Emma</button>
+    <button id="save">Enregistrer</button>
+  </div>
+</dialog>
+
+<script src="firebase-config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const TZ = 'Europe/Paris';
+
+/* ================= État (local + synchro) ================= */
+const LS = 'emma_state_v1';
+function blank(){ return {cfg:{key:'',name:'Jean',speed:0.9,model:'gemini-flash-latest'}, history:[], memory:'', agenda:[], tss:0, updated:0}; }
+let S = blank();
+try{ const o = JSON.parse(localStorage.getItem(LS)||'null'); if (o) S = Object.assign(blank(), o); }catch(e){}
+// reprise de l'ancienne version
+try{ if (!S.updated){ const c=JSON.parse(localStorage.getItem('emma_cfg')||'null'); if(c) S.cfg=Object.assign(S.cfg,c); const h=JSON.parse(localStorage.getItem('emma_history')||'null'); if(h) S.history=h; const m=JSON.parse(localStorage.getItem('emma_memory')||'null'); if(m) S.memory=m; } }catch(e){}
+
+let db = null, auth = null, uid = null, unsub = null, pushTimer = null, gToken = null, gTokenExp = 0;
+function save(){
+  S.updated = Date.now();
+  try{ localStorage.setItem(LS, JSON.stringify(S)); }catch(e){}
+  if (db && uid){ clearTimeout(pushTimer); pushTimer = setTimeout(push, 800); }
+}
+function push(){
+  if (!db || !uid) return;
+  db.collection('users').doc(uid).set(JSON.parse(JSON.stringify(S))).catch(()=>{});
+}
+
+/* ================= Firebase (synchro Mac ⇄ Android) ================= */
+const syncBtn = $('syncBtn');
+function fbReady(){ return window.firebase && window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey; }
+if (fbReady()){
+  firebase.initializeApp(window.FIREBASE_CONFIG);
+  auth = firebase.auth();
+  db = firebase.firestore();
+  try{ db.enablePersistence({synchronizeTabs:true}).catch(()=>{}); }catch(e){}
+  auth.getRedirectResult().then(r => grabToken(r)).catch(()=>{});
+  auth.onAuthStateChanged(u => {
+    if (unsub){ unsub(); unsub = null; }
+    uid = u ? u.uid : null;
+    syncBtn.textContent = u ? 'Synchronisé ✓' : 'Synchroniser';
+    syncBtn.classList.toggle('ok', !!u);
+    if (!u) return;
+    unsub = db.collection('users').doc(uid).onSnapshot(snap => {
+      const r = snap.data();
+      if (!r){ push(); return; }
+      if ((r.updated||0) > (S.updated||0)){
+        const keep = S.cfg.key;
+        S = Object.assign(blank(), r);
+        if (!S.cfg.key && keep) S.cfg.key = keep;
+        try{ localStorage.setItem(LS, JSON.stringify(S)); }catch(e){}
+        renderLog(); renderAgenda();
+      } else if ((r.updated||0) < (S.updated||0)) push();
+    }, ()=>{});
+  });
+} else {
+  syncBtn.style.display = 'none';
+}
+function grabToken(r){
+  const t = r && r.credential && r.credential.accessToken;
+  if (t){ gToken = t; gTokenExp = Date.now() + 55*60*1000; try{ sessionStorage.setItem('emma_gt', JSON.stringify([gToken,gTokenExp])); }catch(e){} }
+}
+try{ const t = JSON.parse(sessionStorage.getItem('emma_gt')||'null'); if (t && t[1] > Date.now()){ gToken=t[0]; gTokenExp=t[1]; } }catch(e){}
+async function signIn(){
+  if (!auth) return;
+  const p = new firebase.auth.GoogleAuthProvider();
+  p.addScope('https://www.googleapis.com/auth/calendar.events');
+  try{ grabToken(await auth.signInWithPopup(p)); }
+  catch(e){ if (/popup/i.test(e.code||'')) auth.signInWithRedirect(p); }
+}
+syncBtn.addEventListener('click', () => { if (!uid || !gToken) signIn(); });
+
+/* ================= Réseau / hors connexion ================= */
+function netUI(){ $('net').style.display = navigator.onLine ? 'none' : 'block'; }
+addEventListener('online', netUI); addEventListener('offline', netUI); netUI();
+if ('serviceWorker' in navigator && location.protocol === 'https:'){
+  navigator.serviceWorker.register('sw.js').then(reg => reg.update()).catch(()=>{});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && !active){ reloaded = true; location.reload(); } });
+}
+
+/* ================= Onglets ================= */
+function tab(which){
+  $('tabTalk').classList.toggle('sel', which==='talk'); $('tabAgenda').classList.toggle('sel', which==='agenda');
+  $('talk').classList.toggle('sel', which==='talk'); $('agendaSec').classList.toggle('sel', which==='agenda');
+  if (which==='agenda') renderAgenda();
+}
+$('tabTalk').addEventListener('click', ()=>tab('talk'));
+$('tabAgenda').addEventListener('click', ()=>tab('agenda'));
+
+/* ================= Conversation : affichage ================= */
+const call = $('call'), status = $('status'), interim = $('interim'), log = $('log');
+let active = false, busy = false, nextFr = false, target = null, targetFr = '', lastSay = [], rec = null, wakeLock = null;
+function setStatus(t){ status.textContent = t; }
+function addFr(d, fr){ if (!fr) return; const s=document.createElement('span'); s.className='fr'; s.textContent='🇫🇷 '+fr; d.appendChild(s); log.scrollTop=log.scrollHeight; }
+function add(cls, text, fr){ const d=document.createElement('div'); d.className='msg '+cls; d.textContent=text; log.appendChild(d); addFr(d, fr); log.scrollTop=log.scrollHeight; return d; }
+function addSys(t){ const d=document.createElement('div'); d.className='sys'; d.textContent=t; log.appendChild(d); log.scrollTop=log.scrollHeight; return d; }
+function renderLog(){
+  log.textContent = '';
+  for (const h of S.history.slice(-40)){
+    if (h.role==='user'){ if (h.shown) add('me', h.shown, h.fr||''); }
+    else { try{ const o=JSON.parse(h.text); const t=(o.say||[]).map(p=>p.text).join(' '); if (t) add('her', t, o.fr_hint||''); }catch(e){} }
+  }
+}
+
+/* ================= Voix ================= */
+let voices = [];
+function loadVoices(){ voices = speechSynthesis.getVoices(); }
+if ('speechSynthesis' in window){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+function pickVoice(lang){
+  const want = lang==='fr' ? 'fr' : 'en-us';
+  const list = voices.filter(v => v.lang.toLowerCase().replace('_','-').startsWith(want));
+  return list.find(v => /female|samantha|google us|aria|jenny|emma|amélie|google français/i.test(v.name)) || list[0] || null;
+}
+function speakOne(text, lang){
+  return new Promise(res => {
+    if (!('speechSynthesis' in window) || !text) return res();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang==='fr' ? 'fr-FR' : 'en-US';
+    const v = pickVoice(lang); if (v) u.voice = v;
+    u.rate = Number(S.cfg.speed) || 0.9;
+    u.onend = u.onerror = () => res();
+    speechSynthesis.speak(u);
+  });
+}
+async function speak(parts){ lastSay = parts; setStatus('Emma parle…'); for (const p of parts){ if (!active) break; await speakOne(p.text, p.lang); } }
+
+/* ================= Micro ================= */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function listen(){
+  if (!active || busy) return;
+  if (!SR){ setStatus('Ouvre cette page dans Google Chrome pour utiliser le micro.'); return; }
+  rec = new SR(); rec.lang = nextFr ? 'fr-FR' : 'en-US'; rec.interimResults = true; rec.continuous = false;
+  let finalText = '';
+  rec.onresult = e => { let t=''; for (const r of e.results){ t += r[0].transcript; if (r.isFinal) finalText = t; } interim.textContent = t; };
+  rec.onerror = e => { if (e.error==='not-allowed'||e.error==='service-not-allowed'){ setStatus('Autorise le micro pour cette page, puis réessaie.'); stop(); } };
+  rec.onend = () => {
+    call.classList.remove('listen');
+    const t = (finalText || interim.textContent).trim(); interim.textContent = '';
+    if (!active) return;
+    if (t) handleUser(t); else setTimeout(listen, 250);
+  };
+  try{ rec.start(); call.classList.add('listen'); setStatus(nextFr ? 'Je t’écoute (en français)…' : 'À toi de parler (en anglais)…'); }
+  catch(e){ setTimeout(listen, 500); }
+}
+
+/* ================= Score de prononciation ================= */
+function words(s){ return s.toLowerCase().replace(/[^a-z' ]/g,' ').split(/\s+/).filter(Boolean); }
+function scoreAgainst(said, tgt){
+  const a=words(said), b=words(tgt); if (!b.length) return null;
+  const pool=[...a]; let hit=0;
+  for (const w of b){ const i=pool.indexOf(w); if (i>=0){ hit++; pool.splice(i,1); } }
+  return Math.round(100*hit/b.length);
+}
+
+/* ================= Dates ================= */
+function todayParis(){
+  const f = new Intl.DateTimeFormat('fr-FR',{timeZone:TZ,weekday:'long',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const p = Object.fromEntries(f.formatToParts(new Date()).map(x=>[x.type,x.value]));
+  return {iso:`${p.year}-${p.month}-${p.day}`, text:`${p.weekday} ${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`};
+}
+function frDate(d, t){
+  const [y,m,dd] = d.split('-').map(Number);
+  const s = new Date(Date.UTC(y,m-1,dd,12)).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
+  return s + (t ? ' à ' + t.replace(':','h') : '');
+}
+function addDay(d){ const [y,m,dd]=d.split('-').map(Number); const x=new Date(Date.UTC(y,m-1,dd+1)); return x.toISOString().slice(0,10); }
+function addHour(t){ let [h,mi]=t.split(':').map(Number); h=Math.min(h+1,23); return String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0'); }
+
+/* ================= Gemini ================= */
+function upcoming(){
+  const today = todayParis().iso;
+  return S.agenda.filter(a=>a.date>=today).sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||''))).slice(0,15)
+    .map(a=>`- ${a.date}${a.time?' '+a.time:''}: ${a.title}${a.note?' ('+a.note+')':''}`).join('\n') || '(nothing planned)';
+}
+function systemPrompt(){
+  const n = S.cfg.name || 'Jean', now = todayParis();
+  return `You are Emma, a warm, funny, natural American woman (standard American accent). You are ${n}'s English-speaking friend, personal English coach AND his personal assistant/secretary. ${n} is French, a renovation craftsman (painting, tiling, plasterboard, flooring, masonry) with his own small company (VCM). His English level is VERY LOW (absolute beginner). He talks to you hands-free with earbuds, often while working.
+
+Now in Paris: ${now.text} (ISO date ${now.iso}).
+
+Coach style:
+- Not a robot or a textbook. Chat like a real friend: his day, his work, his projects for the year, holidays (Christmas, Thanksgiving, Halloween, Black Friday), money he saves, movies, life. Be curious, react, share little things about "your" life, and push him to ask YOU questions back.
+- Simple English: max 2 short sentences per turn, common words, one question at a time.
+- When he makes a mistake, or a word was clearly mispronounced (the speech recognizer wrote a wrong or odd word), gently give the correct sentence and ask him to repeat it. Keep him repeating (max 3 tries) until it's right, praise briefly, move on.
+- When he is lost or speaks French, help in short simple French, then bring him back to English.
+- Sometimes ask him to build a sentence himself ("How would you say: ...?").
+
+Secretary:
+- When he asks to note something in his agenda / calendar, or to remind him of something (in French or English), create an agenda item: resolve relative dates ("demain", "lundi", "next Friday") from today's date. Time "HH:MM" 24h, or "" if none. Confirm briefly in French AND English, then continue the conversation.
+- When he asks what he has planned, answer from his agenda below (in French if he asked in French).
+His upcoming agenda:
+${upcoming()}
+
+What you remember about ${n} from past conversations:
+${S.memory || '(nothing yet — get to know him)'}
+
+ALWAYS answer with JSON only, in this exact shape:
+{"say":[{"lang":"en","text":"..."},{"lang":"fr","text":"..."}],"fr_hint":"...","repeat":"...","repeat_fr":"...","user_fr":"...","agenda":[]}
+- "say" = what you speak aloud, in order; "fr" parts only when helping in French or confirming agenda items.
+- "fr_hint" = MANDATORY, never empty: natural French translation of EVERYTHING you said in English (his subtitle — he cannot read English).
+- "repeat" = exact English sentence he must repeat now, or "". "repeat_fr" = its French translation, or "".
+- "user_fr" = French translation of his last message if he spoke English, or "" if he spoke French.
+- "agenda" = new items to add now: [{"title":"short French title","date":"YYYY-MM-DD","time":"HH:MM or empty","note":"details in French or empty"}], usually [].`;
+}
+
+async function gemini(contents, sys, json=true){
+  if (!navigator.onLine) throw new Error('offline');
+  const models = [...new Set([S.cfg.model || 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'])];
+  let lastErr;
+  for (const m of models){
+    for (let attempt=0; attempt<3; attempt++){
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+        method:'POST', headers:{'Content-Type':'application/json','x-goog-api-key':S.cfg.key},
+        body: JSON.stringify({system_instruction:{parts:[{text:sys}]}, contents,
+          generationConfig: json ? {responseMimeType:'application/json',temperature:0.9} : {temperature:0.3}})
+      });
+      if (r.status===429){ setStatus('Petite pause (limite gratuite), je reprends…'); await new Promise(z=>setTimeout(z, 8000*(attempt+1))); continue; }
+      if (r.status===404){ lastErr = new Error('model'); break; }
+      if (!r.ok){ throw new Error(r.status===400||r.status===403 ? 'key' : 'http'); }
+      const d = await r.json();
+      return d?.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('') || '';
+    }
+  }
+  throw lastErr || new Error('limit');
+}
+const toContents = () => S.history.slice(-24).map(h => ({role:h.role, parts:[{text:h.text}]}));
+function parseOut(raw){
+  let o; try{ o = JSON.parse(raw); }catch(e){ o = {say:[{lang:'en',text:raw}]}; }
+  o.say = Array.isArray(o.say) ? o.say.filter(p=>p&&p.text) : [{lang:'en',text:String(o.say||'')}];
+  return o;
+}
+
+/* ================= Agenda ================= */
+async function addAgenda(items){
+  for (const it of items||[]){
+    if (!it || !it.title || !/^\d{4}-\d{2}-\d{2}$/.test(it.date||'')) continue;
+    const a = {id: Date.now().toString(36)+Math.random().toString(36).slice(2,6), title:String(it.title), date:it.date, time:/^\d{2}:\d{2}$/.test(it.time||'')?it.time:'', note:String(it.note||''), gcal:false};
+    S.agenda.push(a);
+    a.gcal = await toGoogle(a);
+    const d = addSys(`🗓️ Noté : ${a.title} — ${frDate(a.date,a.time)}` + (a.gcal ? ' (dans ton Google Agenda ✓)' : ''));
+    if (!a.gcal){ d.appendChild(document.createElement('br')); d.appendChild(gcalLink(a)); }
+  }
+  save(); renderAgenda();
+}
+async function toGoogle(a){
+  if (!gToken || Date.now() > gTokenExp) return false;
+  const ev = {summary:a.title, description:(a.note?a.note+'\n':'')+'Ajouté par Emma',
+    start: a.time ? {dateTime:`${a.date}T${a.time}:00`, timeZone:TZ} : {date:a.date},
+    end:   a.time ? {dateTime:`${a.date}T${addHour(a.time)}:00`, timeZone:TZ} : {date:addDay(a.date)},
+    reminders: a.time ? {useDefault:false, overrides:[{method:'popup',minutes:30},{method:'popup',minutes:1440}]} : {useDefault:true}};
+  try{
+    const r = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {method:'POST', headers:{'Authorization':'Bearer '+gToken,'Content-Type':'application/json'}, body:JSON.stringify(ev)});
+    if (r.status===401){ gToken=null; return false; }
+    return r.ok;
+  }catch(e){ return false; }
+}
+function gcalLink(a){
+  const dates = a.time ? `${a.date.replace(/-/g,'')}T${a.time.replace(':','')}00/${a.date.replace(/-/g,'')}T${addHour(a.time).replace(':','')}00` : `${a.date.replace(/-/g,'')}/${addDay(a.date).replace(/-/g,'')}`;
+  const u = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(a.title)+'&dates='+dates+'&details='+encodeURIComponent(a.note||'')+'&ctz='+TZ;
+  const l = document.createElement('a'); l.href = u; l.target = '_blank'; l.rel = 'noopener'; l.textContent = 'Ajouter à Google Agenda';
+  l.addEventListener('click', () => { a.gcal = true; save(); setTimeout(renderAgenda, 300); });
+  return l;
+}
+function renderAgenda(){
+  const box = $('agenda'); box.textContent = '';
+  const today = todayParis().iso;
+  const list = [...S.agenda].sort((a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')));
+  $('agEmpty').style.display = list.length ? 'none' : 'block';
+  for (const a of list){
+    const c = document.createElement('div'); c.className = 'ag' + (a.date < today ? ' past' : '');
+    const b = document.createElement('b'); b.textContent = a.title;
+    const w = document.createElement('div'); w.className = 'when'; w.textContent = frDate(a.date, a.time);
+    c.append(b, w);
+    if (a.note){ const n=document.createElement('div'); n.className='note'; n.textContent=a.note; c.appendChild(n); }
+    const acts = document.createElement('div'); acts.className = 'acts';
+    if (a.gcal){ const s=document.createElement('span'); s.className='done'; s.textContent='✓ Dans Google Agenda'; acts.appendChild(s); }
+    else acts.appendChild(gcalLink(a));
+    const del = document.createElement('button'); del.textContent = 'Supprimer';
+    del.addEventListener('click', () => { S.agenda = S.agenda.filter(x=>x.id!==a.id); save(); renderAgenda(); });
+    acts.appendChild(del); c.appendChild(acts); box.appendChild(c);
+  }
+}
+
+/* ================= Tour de parole ================= */
+async function respond(userEntry, meEl){
+  S.history.push(userEntry);
+  setStatus('Emma réfléchit…');
+  const raw = await gemini(toContents(), systemPrompt());
+  const out = parseOut(raw);
+  if (meEl) addFr(meEl, out.user_fr || '');
+  userEntry.fr = out.user_fr || '';
+  S.history.push({role:'model', text: JSON.stringify(out)});
+  if (S.history.length > 80) S.history = S.history.slice(-80);
+  add('her', out.say.map(p=>p.text).join(' '), out.fr_hint || '');
+  target = (out.repeat||'').trim() || null; targetFr = (out.repeat_fr||'').trim(); showTarget();
+  save();
+  if (Array.isArray(out.agenda) && out.agenda.length) await addAgenda(out.agenda);
+  busy = false;
+  await speak(out.say);
+  S.tss = (S.tss||0) + 1; save();
+  if (S.tss >= 10) summarize();
+}
+function fail(e){
+  busy = false;
+  if (e.message==='key'){ setStatus('Clé Gemini refusée : vérifie-la dans Réglages.'); stop(); return false; }
+  if (e.message==='offline'){ setStatus('Pas de connexion. Emma reparle dès que le réseau revient.'); stop(); return false; }
+  setStatus('Connexion difficile, je réessaie…'); return true;
+}
+async function handleUser(text){
+  busy = true;
+  const meEl = add('me', text);
+  let note = text;
+  if (target){
+    const sc = scoreAgainst(text, target);
+    if (sc !== null){ const d=addSys(sc>=85 ? `✅ ${sc}% — bien prononcé` : `🔁 ${sc}% — encore un effort`); d.className='score'; note = `[He was asked to repeat: "${target}". Speech recognizer heard: "${text}" (word match ${sc}%).]`; }
+  } else if (nextFr) note = `[He spoke in FRENCH:] ${text}`;
+  nextFr = false; $('frBtn').classList.remove('sel');
+  try{ await respond({role:'user', text:note, shown:text}, meEl); }
+  catch(e){ S.history.pop(); if (!fail(e)) return; await new Promise(z=>setTimeout(z,3000)); }
+  listen();
+}
+function showTarget(){
+  const t = $('target');
+  if (!target){ t.style.display='none'; return; }
+  t.style.display='block'; t.textContent='';
+  const s=document.createElement('small'); s.textContent='Répète :'; t.append(s, target);
+  if (targetFr){ const f=document.createElement('span'); f.className='tfr'; f.textContent='🇫🇷 '+targetFr; t.append(f); }
+}
+async function summarize(){
+  S.tss = 0; save();
+  try{
+    const n = S.cfg.name || 'Jean';
+    const convo = S.history.slice(-30).map(h=>`${h.role==='user'?n:'Emma'}: ${h.shown||h.text}`).join('\n');
+    const sys = 'You maintain a short memory file about a learner. Keep only durable facts he said about himself (life, work, plans, tastes, people, events) and his recurring English mistakes. Max 15 short bullet lines, in English. Return only the bullet list.';
+    const txt = await gemini([{role:'user',parts:[{text:`Current memory:\n${S.memory||'(empty)'}\n\nRecent conversation:\n${convo}\n\nUpdated memory:`}]}], sys, false);
+    if (txt.trim()){ S.memory = txt.trim(); save(); }
+  }catch(e){}
+}
+
+/* ================= Appel ================= */
+async function start(){
+  if (!S.cfg.key){ openSetup(); return; }
+  if (!navigator.onLine){ setStatus('Pas de connexion. Emma reparle dès que le réseau revient.'); return; }
+  active = true; call.classList.add('on'); call.textContent = 'Raccrocher';
+  try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){}
+  speechSynthesis.cancel(); busy = true;
+  try{ await respond({role:'user', text:`[${S.cfg.name||'Jean'} just called you. Greet him like a friend, reference something you remember or something in his agenda today if any, and ask one easy question.]`}, null); listen(); }
+  catch(e){ S.history.pop(); fail(e); stop(); }
+}
+function stop(){
+  active = false; busy = false;
+  call.classList.remove('on','listen'); call.innerHTML = 'Appeler<br>Emma';
+  try{ rec && rec.abort(); }catch(e){}
+  speechSynthesis.cancel();
+  try{ wakeLock && wakeLock.release(); }catch(e){}
+  if ((S.tss||0) >= 3) summarize();
+}
+call.addEventListener('click', () => active ? stop() : start());
+$('frBtn').addEventListener('click', () => { nextFr = !nextFr; $('frBtn').classList.toggle('sel', nextFr); if (rec && active && !busy){ try{ rec.abort(); }catch(e){} } });
+async function replay(){ if (!lastSay.length) return; try{ rec && rec.abort(); }catch(e){} busy = true; await speak(lastSay); busy = false; listen(); }
+$('repeatBtn').addEventListener('click', replay);
+$('slowBtn').addEventListener('click', () => { S.cfg.speed = 0.75; save(); $('speed').value='0.75'; replay(); });
+document.addEventListener('visibilitychange', async () => { if (document.visibilityState==='visible' && active){ try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){} } });
+
+/* ================= Réglages ================= */
+function openSetup(){ $('key').value=S.cfg.key; $('name').value=S.cfg.name; $('speed').value=String(S.cfg.speed); $('model').value=S.cfg.model; $('setup').showModal(); }
+$('setBtn').addEventListener('click', openSetup);
+$('save').addEventListener('click', () => {
+  S.cfg = {key:$('key').value.trim(), name:$('name').value.trim()||'Jean', speed:Number($('speed').value), model:$('model').value.trim()||'gemini-flash-latest'};
+  save(); $('setup').close(); setStatus('C’est prêt. Appuie pour appeler Emma.');
+});
+$('wipe').addEventListener('click', () => { S.memory=''; S.history=[]; save(); log.textContent=''; setStatus('Mémoire effacée.'); });
+
+renderLog(); renderAgenda();
+if (!S.cfg.key) setTimeout(() => { if (!S.cfg.key) openSetup(); }, 1500);
+if (!SR) setStatus('Ouvre cette page dans Google Chrome pour utiliser le micro.');
+}
+</script>
+</body>
+</html>
