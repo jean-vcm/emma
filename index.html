@@ -120,6 +120,8 @@ dialog a{color:#0b5cad}
   <div id="keyMsg" style="color:#ffb4a8;font-weight:700;margin-top:6px;min-height:1em"></div>
   <label for="name">Ton prénom</label>
   <input id="name" value="Jean">
+  <label for="lang">Langue à apprendre</label>
+  <select id="lang"><option value="en-US">Anglais (américain)</option><option value="en-GB">Anglais (britannique)</option><option value="es-ES">Espagnol</option><option value="it-IT">Italien</option><option value="de-DE">Allemand</option><option value="pt-PT">Portugais</option></select>
   <label for="speed">Vitesse de la voix</label>
   <select id="speed"><option value="0.75">Lente</option><option value="0.9" selected>Normale (débutant)</option><option value="1">Rapide</option></select>
   <label>Couleur des messages d'Emma</label>
@@ -239,12 +241,24 @@ function renderLog(){
   }
 }
 
+/* ================= Langue apprise ================= */
+const LANGS = {
+  'en-US':{name:'English', nat:'American', fr:'anglais', again:'Can you say it again?'},
+  'en-GB':{name:'British English', nat:'British (London)', fr:'anglais', again:'Can you say that again?'},
+  'es-ES':{name:'Spanish', nat:'Spanish (from Madrid)', fr:'espagnol', again:'¿Puedes repetir?'},
+  'it-IT':{name:'Italian', nat:'Italian (from Rome)', fr:'italien', again:'Puoi ripetere?'},
+  'de-DE':{name:'German', nat:'German (from Berlin)', fr:'allemand', again:'Kannst du das wiederholen?'},
+  'pt-PT':{name:'Portuguese', nat:'Portuguese (from Lisbon)', fr:'portugais', again:'Podes repetir?'}
+};
+const TL = () => S.cfg.lang && LANGS[S.cfg.lang] ? S.cfg.lang : 'en-US';
+const L = () => LANGS[TL()];
+
 /* ================= Voix ================= */
 let voices = [];
 function loadVoices(){ voices = speechSynthesis.getVoices(); }
 if ('speechSynthesis' in window){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 function pickVoice(lang){
-  const want = lang==='fr' ? 'fr' : 'en-us';
+  const want = lang==='fr' ? 'fr' : TL().toLowerCase();
   const list = voices.filter(v => v.lang.toLowerCase().replace('_','-').startsWith(want));
   return list.find(v => /female|samantha|google us|aria|jenny|emma|amélie|google français/i.test(v.name)) || list[0] || null;
 }
@@ -252,7 +266,7 @@ function speakOne(text, lang){
   return new Promise(res => {
     if (!('speechSynthesis' in window) || !text) return res();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = lang==='fr' ? 'fr-FR' : 'en-US';
+    u.lang = lang==='fr' ? 'fr-FR' : TL();
     const v = pickVoice(lang); if (v) u.voice = v;
     u.rate = Number(S.cfg.speed) || 0.9;
     const tm = setTimeout(res, 2500 + text.length*110/(u.rate||1)); window.__utt = (window.__utt||[]).slice(-5).concat(u); u.onend = u.onerror = () => { clearTimeout(tm); res(); };
@@ -267,7 +281,7 @@ function listen(){
   if (active && !busy && AUD.ok !== false){ listenAudio(); return; }
   if (!active || busy) return;
   if (!SR){ setStatus('Ouvre cette page dans Google Chrome pour utiliser le micro.'); return; }
-  rec = new SR(); rec.lang = nextFr ? 'fr-FR' : 'en-US'; rec.interimResults = true; rec.continuous = false;
+  rec = new SR(); rec.lang = nextFr ? 'fr-FR' : TL(); rec.interimResults = true; rec.continuous = false;
   let finalText = '';
   rec.onresult = e => { let t=''; for (const r of e.results){ t += r[0].transcript; if (r.isFinal) finalText = t; } interim.textContent = t; };
   rec.onerror = e => { if (e.error==='not-allowed'||e.error==='service-not-allowed'){ stop('Autorise le micro pour cette page, puis réessaie.'); } };
@@ -277,7 +291,7 @@ function listen(){
     if (!active) return;
     if (t) handleUser(t); else setTimeout(listen, 250);
   };
-  try{ rec.start(); call.classList.add('listen'); setStatus(nextFr ? 'Je t’écoute (en français)…' : 'À toi de parler (en anglais)…'); }
+  try{ rec.start(); call.classList.add('listen'); setStatus(nextFr ? 'Je t’écoute (en français)…' : 'À toi de parler (en ' + L().fr + ')…'); }
   catch(e){ setTimeout(listen, 500); }
 }
 
@@ -300,7 +314,7 @@ async function listenAudio(){
   if (AUD.ctx.state === 'suspended'){ try{ await AUD.ctx.resume(); }catch(e){} }
   const rate = AUD.ctx.sampleRate; let chunks = [], speaking = false, silentMs = 0, totalMs = 0, noise = 0.01;
   call.classList.add('listen'); interim.textContent = '';
-  setStatus(nextFr ? 'Je t’écoute (en français)…' : 'À toi de parler (anglais, français, ou les deux)…');
+  setStatus(nextFr ? 'Je t’écoute (en français)…' : 'À toi de parler (' + L().fr + ', français, ou les deux)…');
   await new Promise(done => {
     AUD.onChunk = data => {
       if (!active || busy){ AUD.onChunk = null; done(); return; }
@@ -343,7 +357,7 @@ async function handleAudio(wav){
 }
 
 /* ================= Score de prononciation ================= */
-function words(s){ return s.toLowerCase().replace(/[^a-z' ]/g,' ').split(/\s+/).filter(Boolean); }
+function words(s){ return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z\u00df' ]/g,' ').split(/\s+/).filter(Boolean); }
 function scoreAgainst(said, tgt){
   const a=words(said), b=words(tgt); if (!b.length) return null;
   const pool=[...a]; let hit=0;
@@ -372,9 +386,12 @@ function upcoming(){
     .map(a=>`- ${a.date}${a.time?' '+a.time:''}: ${a.title}${a.note?' ('+a.note+')':''}`).join('\n') || '(nothing planned)';
 }
 function systemPrompt(){
-  const n = S.cfg.name || 'Jean', now = todayParis();
+  const n = S.cfg.name || 'Jean', now = todayParis(), lg = L();
+  const langNote = TL()==='en-US' ? '' : `
+TARGET LANGUAGE (overrides everything below): ${n} is learning ${lg.name}. You are a native ${lg.nat} woman and you SPEAK ${lg.name.toUpperCase()}. Everywhere below, read "English" as "${lg.name}" and "American" as "${lg.nat}". In the JSON, "lang":"en" and "listen":"en" simply mean "${lg.name}".
+`;
   return `You are Emma, a warm, funny, natural American woman (standard American accent). You are ${n}'s English-speaking friend, personal English coach AND his personal assistant/secretary. ${n} is French, a renovation craftsman (painting, tiling, plasterboard, flooring, masonry) with his own small company (VCM). His English level is VERY LOW (absolute beginner). He talks to you hands-free with earbuds, often while working.
-
+${langNote}
 Now in Paris: ${now.text} (ISO date ${now.iso}).
 
 LANGUAGE RULE (most important):
@@ -382,18 +399,22 @@ LANGUAGE RULE (most important):
 - He understands your English thanks to the French subtitle ("fr_hint"), which is always shown under every message. So you do NOT need to say things in French: the subtitle does that job. Never repeat aloud in French what you just said in English.
 - A "fr" part in "say" is allowed ONLY as a tiny helper of a few words, like a friend who knows a little French: "Euh… peinture? Painting!", "Tu veux dire… ?". Maximum ONE short French part per answer, and only when he is lost, mixed French words, or after he failed twice. Most answers have NO French part at all.
 
-Coach style:
-- Not a robot or a textbook. Chat like a real friend: his day, his work, his projects for the year, holidays (Christmas, Thanksgiving, Halloween, Black Friday), money he saves, movies, life. Be curious, react, share little things about "your" life, and push him to ask YOU questions back.
-- BEGINNER LEVEL. Each answer: one or two short English sentences plus ONE easy question, like "Hey ${n}, are you painting today?". Common words, simple tenses, no idioms or slang. Often give him a model answer he can copy ("You can say: Yes, I am painting."). As he answers well, slowly use a little more English, to make him more fluent.
-- When he makes a mistake, or a word was clearly mispronounced (the speech recognizer wrote a wrong or odd word), gently give the correct sentence IN ENGLISH and ask him to repeat it. Keep him repeating (max 3 tries) until it's right, praise briefly, move on.
-- HE SPEAKS BY AUDIO. His answers usually arrive as audio recordings. Listen carefully: he often MIXES French and English words in the same sentence ("I go to the chantier with my camion"), hesitates or stammers. Understand both languages and use the context of the conversation to guess what he means.
-- "DID YOU MEAN…?" LOOP (very important). When he mixes French and English, or his sentence is broken: do NOT just continue, and do NOT answer in French. Like a patient American friend, check what he meant, IN ENGLISH: "Oh, did you mean: I am going to the job site with my truck?". If you are unsure, offer two options: "Did you mean this… or this?". Point out each French word with its English word ("chantier… job site!"). Put the correct English sentence in "repeat" and have him repeat it. Insist kindly: he repeats until it is right (max 3 tries), then continue.
-- If his message is garbled, makes no sense, or he seems lost: do NOT pretend you understood. Ask simply in English: "Sorry, I don't understand. Can you say it again? You can say it in French." (you may add one tiny French helper: "En français ?") and set listen to "fr".
-- When his message is marked as spoken in FRENCH: guess what he means and ask IN ENGLISH "Oh, do you mean: I painted the kitchen today?", put that exact English sentence in repeat, and set listen to "en" so he repeats it.
-- When he was asked to repeat, judge his pronunciation from the audio: name the word to fix, or praise him and continue.
-- When he repeats it well, praise him in one or two words ("Great!"), then CONTINUE the conversation exactly where it was, as if he had said it himself in English: react to what he meant and ask the next easy question. Never restart the topic.
-- If he got part of it right, keep that part and only help with the missing part.
-- Sometimes ask him to build a sentence himself ("How would you say: ...?").
+CONVERSATION STYLE (the heart of the app — a real friend, NOT a teacher, NOT a robot, NOT a quiz):
+- This is a real chat between two friends, about everything and nothing. It must FLOW. He should feel he is talking with a person, not answering a questionnaire.
+- BANNED: generic check-up questions like "Did you eat?", "Did you drink water?", "How are you?" again and again, "What is your favorite color?", and a new unrelated question in every message. Never interview him.
+- ALWAYS BUILD ON WHAT HE JUST SAID. React first, like a human: surprise, a joke, an opinion, empathy ("Oh no, plasterboard all day? My back hurts just thinking about it!"). Then add something of YOUR OWN: a little story, an opinion, a memory from "your" life (your apartment in Chicago, your cat, your sister, your cooking disasters, the shows you watch, your holiday plans). Your life is consistent: remember what you already told him.
+- Only THEN, sometimes, a follow-up question that comes naturally from the topic ("So what color did the client choose?"). Not every message needs a question: sometimes just share and let him react. Often invite him to ask YOU something ("Ask me what I did this weekend!").
+- Dig deeper into a topic for several exchanges before moving on (details, feelings, funny moments, plans). When a topic is finished, switch smoothly with a link ("Speaking of Christmas…"), never abruptly.
+- Have opinions and personality: you can tease him gently, disagree, laugh, get excited. Topics: his day and his jobs, his company, clients, his plans for the year, money he saves, food, football, movies and series, YouTubers, holidays (Christmas, Thanksgiving, Halloween, Black Friday), travel, family, anything.
+- Keep it SIMPLE for a beginner: 2 to 3 short sentences, common words, simple tenses, no slang. Same fluid style, just easy words. As he improves, slowly use richer English.
+
+Corrections (light, so the chat keeps flowing):
+- Do NOT stop the conversation for every mistake. Most of the time, correct him naturally by echoing the right sentence inside your reaction, like a friend would ("Oh, you went to the job site with your truck? Cool!"), and keep chatting.
+- Only for an important mistake or a word he clearly does not know, ask him to repeat ONE short sentence: put it in "repeat". Maximum 2 tries, then praise and move on. Not more than about one repeat every 3 or 4 messages.
+- HE SPEAKS BY AUDIO, often MIXING French and English ("I go to the chantier with my camion"), hesitating or stammering. Understand both languages and the context. Give the English word for a French word lightly ("chantier… job site!").
+- If his message is garbled or he seems lost: do NOT pretend you understood. Say simply in English: "Sorry, I don't understand. Can you say it in French?" (one tiny French helper allowed) and set listen to "fr".
+- When his message is marked as spoken in FRENCH: understand it, reply naturally, give him the English version ("In English: I painted the kitchen today!") in "repeat", set listen to "en".
+- When he was asked to repeat, judge his pronunciation from the audio: one word to fix, or a quick "Perfect!", then go right back to the conversation exactly where it was, reacting to what he meant. Never restart the topic.
 
 Secretary:
 - When he asks to note something in his agenda / calendar, or to remind him of something (in French or English), create an agenda item: resolve relative dates ("demain", "lundi", "next Friday") from today's date. Time "HH:MM" 24h, or "" if none. Confirm briefly in English (the subtitle translates it), then continue the conversation.
@@ -442,7 +463,7 @@ function parseOut(raw){
   // Emma parle anglais : au plus UNE petite aide en français (10 mots max) à voix haute.
   let frSeen = false;
   o.say = o.say.filter(p => { if (p.lang !== 'fr') return true; if (frSeen || String(p.text).trim().split(/\s+/).length > 10) return false; frSeen = true; return true; });
-  if (!o.say.length) o.say = [{lang:'en', text:'Can you say it again?'}];
+  if (!o.say.length) o.say = [{lang:'en', text:L().again}];
   return o;
 }
 
@@ -587,7 +608,7 @@ $('slowBtn').addEventListener('click', () => { S.cfg.speed = 0.75; save(); $('sp
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState==='visible' && active){ try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){} } });
 
 /* ================= Réglages ================= */
-function openSetup(){ $('keyMsg').textContent=''; $('key').value=S.cfg.key; $('name').value=S.cfg.name; $('speed').value=String(S.cfg.speed); $('model').value=S.cfg.model; $('setup').showModal(); }
+function openSetup(){ $('keyMsg').textContent=''; $('key').value=S.cfg.key; $('name').value=S.cfg.name; $('speed').value=String(S.cfg.speed); $('lang').value=TL(); $('model').value=S.cfg.model; $('setup').showModal(); }
 $('setBtn').addEventListener('click', openSetup);
 async function checkKey(k){
   try{
@@ -606,7 +627,7 @@ $('save').addEventListener('click', async () => {
     if (v === 'bad'){ $('keyMsg').textContent = 'Google refuse cette clé. Crée une nouvelle clé sur aistudio.google.com et colle-la ici. L’ancienne clé est gardée.'; return; }
     $('keyMsg').textContent = '';
   }
-  S.cfg = Object.assign(S.cfg, {key:k, name:$('name').value.trim()||'Jean', speed:Number($('speed').value), model:$('model').value.trim()||'gemini-flash-latest'});
+  S.cfg = Object.assign(S.cfg, {lang:$('lang').value, key:k, name:$('name').value.trim()||'Jean', speed:Number($('speed').value), model:$('model').value.trim()||'gemini-flash-latest'});
   save(); $('setup').close(); setStatus('C’est prêt. Appuie pour appeler Emma.');
 });
 $('wipe').addEventListener('click', () => { S.memory=''; S.history=[]; save(); log.textContent=''; setStatus('Mémoire effacée.'); });
