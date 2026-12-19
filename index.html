@@ -263,6 +263,7 @@ async function speak(parts){ lastSay = parts; setStatus('Emma parle…'); for (c
 /* ================= Micro ================= */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 function listen(){
+  if (active && !busy && AUD.ok !== false){ listenAudio(); return; }
   if (!active || busy) return;
   if (!SR){ setStatus('Ouvre cette page dans Google Chrome pour utiliser le micro.'); return; }
   rec = new SR(); rec.lang = nextFr ? 'fr-FR' : 'en-US'; rec.interimResults = true; rec.continuous = false;
@@ -277,6 +278,67 @@ function listen(){
   };
   try{ rec.start(); call.classList.add('listen'); setStatus(nextFr ? 'Je t’écoute (en français)…' : 'À toi de parler (en anglais)…'); }
   catch(e){ setTimeout(listen, 500); }
+}
+
+/* ================= Micro intelligent : Gemini écoute l'audio (français + anglais mélangés) ================= */
+const AUD = {ok: undefined, stream: null, ctx: null, onChunk: null};
+async function initAudio(){
+  if (AUD.stream) return true;
+  try{
+    AUD.stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+    AUD.ctx = new (window.AudioContext||window.webkitAudioContext)();
+    const src = AUD.ctx.createMediaStreamSource(AUD.stream);
+    AUD.proc = AUD.ctx.createScriptProcessor(4096, 1, 1);
+    src.connect(AUD.proc); AUD.proc.connect(AUD.ctx.destination);
+    AUD.proc.onaudioprocess = e => { if (AUD.onChunk) AUD.onChunk(e.inputBuffer.getChannelData(0)); };
+    AUD.ok = true; return true;
+  }catch(e){ AUD.ok = false; return false; }
+}
+async function listenAudio(){
+  if (!(await initAudio())){ listen(); return; }
+  if (AUD.ctx.state === 'suspended'){ try{ await AUD.ctx.resume(); }catch(e){} }
+  const rate = AUD.ctx.sampleRate; let chunks = [], speaking = false, silentMs = 0, totalMs = 0, noise = 0.01;
+  call.classList.add('listen'); interim.textContent = '';
+  setStatus(nextFr ? 'Je t’écoute (en français)…' : 'À toi de parler (anglais, français, ou les deux)…');
+  await new Promise(done => {
+    AUD.onChunk = data => {
+      if (!active || busy){ AUD.onChunk = null; done(); return; }
+      let sum = 0; for (let i = 0; i < data.length; i++) sum += data[i]*data[i];
+      const rms = Math.sqrt(sum/data.length), ms = data.length/rate*1000;
+      if (!speaking){
+        if (rms > Math.max(0.02, noise*3)){ speaking = true; interim.textContent = '🎙️ Je t’entends…'; }
+        else { noise = noise*0.95 + rms*0.05; chunks.push(new Float32Array(data)); if (chunks.length > 3) chunks.shift(); return; }
+      }
+      chunks.push(new Float32Array(data)); totalMs += ms;
+      if (rms < Math.max(0.015, noise*2)) silentMs += ms; else silentMs = 0;
+      if (silentMs > 1300 || totalMs > 25000){ AUD.onChunk = null; done(); }
+    };
+  });
+  call.classList.remove('listen'); interim.textContent = '';
+  if (!active || busy || !speaking) return;
+  handleUser(null, toWav(chunks, rate));
+}
+function toWav(chunks, rate){
+  const len = chunks.reduce((a,c)=>a+c.length, 0), ratio = rate/16000, outLen = Math.floor(len/ratio);
+  const all = new Float32Array(len); let o = 0; for (const c of chunks){ all.set(c, o); o += c.length; }
+  const buf = new ArrayBuffer(44 + outLen*2), v = new DataView(buf);
+  const w = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p+i, s.charCodeAt(i)); };
+  w(0,'RIFF'); v.setUint32(4, 36+outLen*2, true); w(8,'WAVE'); w(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,16000,true); v.setUint32(28,32000,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,'data'); v.setUint32(40, outLen*2, true);
+  for (let i = 0; i < outLen; i++){ const s = Math.max(-1, Math.min(1, all[Math.floor(i*ratio)])); v.setInt16(44+i*2, s < 0 ? s*0x8000 : s*0x7FFF, true); }
+  const u = new Uint8Array(buf); let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i+0x8000));
+  return btoa(bin);
+}
+async function handleAudio(wav){
+  busy = true;
+  const meEl = add('me', '🎙️ …');
+  let note = '[He answered by voice: listen to the audio. He may mix French and English words.]';
+  if (target) note = `[He was asked to repeat: "${target}". Listen to the audio and judge his pronunciation honestly.]`;
+  else if (nextFr) note = '[He chose to answer in FRENCH: listen to the audio.]';
+  nextFr = false; $('frBtn').classList.remove('sel');
+  try{ await respond({role:'user', text:note, shown:'…', audio:wav}, meEl); }
+  catch(e){ S.history.pop(); meEl.remove(); if (!fail(e)) return; await new Promise(z=>setTimeout(z,3000)); }
+  listen();
 }
 
 /* ================= Score de prononciation ================= */
@@ -318,6 +380,7 @@ Coach style:
 - Not a robot or a textbook. Chat like a real friend: his day, his work, his projects for the year, holidays (Christmas, Thanksgiving, Halloween, Black Friday), money he saves, movies, life. Be curious, react, share little things about "your" life, and push him to ask YOU questions back.
 - ABSOLUTE BEGINNER LEVEL (A0). Each English part: ONE very short sentence (max 6 to 8 words) plus ONE very easy question, like "Hey ${n}, are you painting today?". Only the most common words, present tense, no idioms, no slang. Prefer yes/no questions or questions with an obvious short answer. Often give him a model answer he can copy ("You can say: Yes, I am painting.").
 - When he makes a mistake, or a word was clearly mispronounced (the speech recognizer wrote a wrong or odd word), gently give the correct sentence and ask him to repeat it. Keep him repeating (max 3 tries) until it's right, praise briefly, move on.
+- HE SPEAKS BY AUDIO. His answers usually arrive as audio recordings. Listen carefully: he often MIXES French and English words in the same sentence, hesitates or stammers. Understand both languages and piece together what he means. Then say in French "Ah, tu veux dire : ..." (if unsure, offer two options: "Tu veux dire ça, ou ça ?"), give the natural simple English sentence, kindly point out each French word he used ("peinture, en anglais on dit painting"), put the English sentence in repeat and have him repeat it. When he was asked to repeat, judge his pronunciation from the audio: name the word to fix, or praise him and continue.
 - FRENCH HELP LOOP (very important). The speech recognizer listens in English, so when he speaks French or struggles, his message arrives as garbled or odd English words. If his message is garbled, makes no sense, is very hesitant, or he seems lost: do NOT pretend you understood. Kindly ask him IN FRENCH what he wanted to say, like "Pas de souci ! Dis-moi en français ce que tu voulais dire." and set listen to "fr".
 - When his message is marked as spoken in FRENCH: answer in French "Ah, tu veux dire : ..." then give the simple English sentence ("En anglais, on dit : I painted today."), put that exact English sentence in repeat, and set listen to "en" so he repeats it.
 - When he repeats it well, praise him in one or two words ("Great!"), then CONTINUE the conversation exactly where it was, as if he had said it himself in English: react to what he meant and ask the next easy question. Never restart the topic.
@@ -334,12 +397,13 @@ What you remember about ${n} from past conversations:
 ${S.memory || '(nothing yet — get to know him)'}
 
 ALWAYS answer with JSON only, in this exact shape:
-{"say":[{"lang":"en","text":"..."},{"lang":"fr","text":"..."}],"fr_hint":"...","repeat":"...","repeat_fr":"...","user_fr":"...","agenda":[],"listen":"en"}
+{"say":[{"lang":"en","text":"..."},{"lang":"fr","text":"..."}],"fr_hint":"...","repeat":"...","repeat_fr":"...","user_fr":"...","agenda":[],"listen":"en","heard":"..."}
 - "say" = what you speak aloud, in order; "fr" parts only when helping in French or confirming agenda items.
 - "fr_hint" = MANDATORY, never empty: natural French translation of EVERYTHING you said in English (his subtitle — he cannot read English).
 - "repeat" = exact English sentence he must repeat now, or "". "repeat_fr" = its French translation, or "".
 - "user_fr" = French translation of his last message if he spoke English, or "" if he spoke French.
 - "agenda" = new items to add now: [{"title":"short French title","date":"YYYY-MM-DD","time":"HH:MM or empty","note":"details in French or empty"}], usually [].
+- "heard" = exact transcript of his last AUDIO answer, as spoken, mixing French and English, with his mistakes (empty if there was no audio).
 - "listen" = language of his NEXT answer: "fr" only when you just asked him to say something in French, otherwise "en".`;
 }
 
@@ -363,7 +427,7 @@ async function gemini(contents, sys, json=true){
   }
   throw lastErr || new Error('limit');
 }
-const toContents = () => S.history.slice(-24).map(h => ({role:h.role, parts:[{text:h.text}]}));
+const toContents = () => S.history.slice(-24).map(h => ({role:h.role, parts: h.audio ? [{inline_data:{mime_type:'audio/wav', data:h.audio}}, {text:h.text}] : [{text:h.text}]}));
 function parseOut(raw){
   let o; try{ o = JSON.parse(raw); }catch(e){ o = {say:[{lang:'en',text:raw}]}; }
   o.say = Array.isArray(o.say) ? o.say.filter(p=>p&&p.text) : [{lang:'en',text:String(o.say||'')}];
@@ -427,6 +491,7 @@ async function respond(userEntry, meEl){
   setStatus('Emma réfléchit…');
   const raw = await gemini(toContents(), systemPrompt());
   const out = parseOut(raw);
+  if (userEntry.audio){ const h = (out.heard||'').trim() || '(inaudible)'; userEntry.shown = h; userEntry.text += ' He said: "' + h + '"'; delete userEntry.audio; if (meEl) meEl.textContent = h; if (target){ const sc = scoreAgainst(h, target); if (sc !== null){ const d = addSys(sc>=85 ? `✅ ${sc}% — bien prononcé` : `🔁 ${sc}% — encore un effort`); d.className = 'score'; } } }
   if (meEl) addFr(meEl, out.user_fr || '');
   userEntry.fr = out.user_fr || '';
   S.history.push({role:'model', text: JSON.stringify(out)});
@@ -446,7 +511,8 @@ function fail(e){
   if (e.message==='offline'){ setStatus('Pas de connexion. Emma reparle dès que le réseau revient.'); stop(); return false; }
   setStatus('Connexion difficile, je réessaie…'); return true;
 }
-async function handleUser(text){
+async function handleUser(text, wav){
+  if (wav) return handleAudio(wav);
   busy = true;
   const meEl = add('me', text);
   let note = text;
@@ -497,7 +563,7 @@ function stop(){
 }
 call.addEventListener('click', () => active ? stop() : start());
 $('frBtn').addEventListener('click', () => { nextFr = !nextFr; $('frBtn').classList.toggle('sel', nextFr); if (rec && active && !busy){ try{ rec.abort(); }catch(e){} } });
-async function replay(){ if (!lastSay.length) return; try{ rec && rec.abort(); }catch(e){} busy = true; await speak(lastSay); busy = false; listen(); }
+async function replay(){ if (!lastSay.length) return; try{ rec && rec.abort(); }catch(e){} AUD.onChunk = null; busy = true; await speak(lastSay); busy = false; listen(); }
 $('repeatBtn').addEventListener('click', replay);
 $('slowBtn').addEventListener('click', () => { S.cfg.speed = 0.75; save(); $('speed').value='0.75'; replay(); });
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState==='visible' && active){ try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){} } });
