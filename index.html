@@ -117,6 +117,7 @@ dialog a{color:#0b5cad}
   3. Colle-la ci-dessous. Si tu es connecté avec « Synchroniser », tes autres appareils la reçoivent tout seuls.</p>
   <label for="key">Clé Gemini</label>
   <input id="key" type="password" autocomplete="off" placeholder="AIza...">
+  <div id="keyMsg" style="color:#ffb4a8;font-weight:700;margin-top:6px;min-height:1em"></div>
   <label for="name">Ton prénom</label>
   <input id="name" value="Jean">
   <label for="speed">Vitesse de la voix</label>
@@ -575,10 +576,26 @@ $('slowBtn').addEventListener('click', () => { S.cfg.speed = 0.75; save(); $('sp
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState==='visible' && active){ try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){} } });
 
 /* ================= Réglages ================= */
-function openSetup(){ $('key').value=S.cfg.key; $('name').value=S.cfg.name; $('speed').value=String(S.cfg.speed); $('model').value=S.cfg.model; $('setup').showModal(); }
+function openSetup(){ $('keyMsg').textContent=''; $('key').value=S.cfg.key; $('name').value=S.cfg.name; $('speed').value=String(S.cfg.speed); $('model').value=S.cfg.model; $('setup').showModal(); }
 $('setBtn').addEventListener('click', openSetup);
-$('save').addEventListener('click', () => {
-  S.cfg = Object.assign(S.cfg, {key:$('key').value.trim(), name:$('name').value.trim()||'Jean', speed:Number($('speed').value), model:$('model').value.trim()||'gemini-flash-latest'});
+async function checkKey(k){
+  try{
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', {headers:{'x-goog-api-key':k}, signal: AbortSignal.timeout(10000)});
+    if (r.status===400||r.status===401||r.status===403) return 'bad';
+    return 'ok';
+  }catch(e){ return 'unknown'; }
+}
+$('save').addEventListener('click', async () => {
+  const k = $('key').value.replace(/[\s"'«»]/g, '');
+  $('keyMsg').textContent = '';
+  if (k && k !== S.cfg.key){
+    $('save').disabled = true; $('keyMsg').textContent = 'Vérification de la clé…';
+    const v = await checkKey(k);
+    $('save').disabled = false;
+    if (v === 'bad'){ $('keyMsg').textContent = 'Google refuse cette clé. Crée une nouvelle clé sur aistudio.google.com et colle-la ici. L’ancienne clé est gardée.'; return; }
+    $('keyMsg').textContent = '';
+  }
+  S.cfg = Object.assign(S.cfg, {key:k, name:$('name').value.trim()||'Jean', speed:Number($('speed').value), model:$('model').value.trim()||'gemini-flash-latest'});
   save(); $('setup').close(); setStatus('C’est prêt. Appuie pour appeler Emma.');
 });
 $('wipe').addEventListener('click', () => { S.memory=''; S.history=[]; save(); log.textContent=''; setStatus('Mémoire effacée.'); });
